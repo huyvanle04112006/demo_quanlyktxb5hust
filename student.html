@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Hệ thống Quản lý KTX B5 - HUST (Nhóm 62)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="bg-gray-100 min-h-screen text-gray-800 antialiased selection:bg-red-200">
+
+    <div id="appScreen" class="min-h-screen md:h-screen md:overflow-hidden flex flex-col md:flex-row">
+        <!-- SIDEBAR MÁY TÍNH (CHỈ CHỨA 5 PHÂN HỆ CỦA SINH VIÊN) -->
+        <aside class="hidden md:flex w-64 hust-red text-white flex-shrink-0 flex-col justify-between shadow-lg md:h-screen md:sticky md:top-0 overflow-y-auto">
+            <div>
+                <div class="p-5 border-b border-red-800 flex items-center space-x-3">
+                    <div class="bg-white text-red-700 font-extrabold rounded-lg p-2 text-xl shadow">B5</div>
+                    <div>
+                        <h1 class="font-bold text-lg leading-tight">KTX B5 - HUST</h1>
+                        <p class="text-xs text-red-200">Quản lý Cơ sở vật chất</p>
+                    </div>
+                </div>
+
+                <div class="p-4 bg-red-900/70 border-b border-red-800">
+                    <div class="flex items-center space-x-2.5">
+                        <i class="fas fa-user-graduate text-xl text-yellow-300"></i>
+                        <div class="overflow-hidden">
+                            <p id="currentUserName" class="font-bold text-sm truncate"></p>
+                            <p id="currentUserSub" class="text-xs text-red-200 truncate"></p>
+                        </div>
+                    </div>
+                </div>
+
+                <nav class="mt-2 space-y-1">
+                    <button onclick="showSection('accounts')" id="nav-accounts" class="w-full text-left px-5 py-3 hover:bg-red-800 transition flex items-center space-x-3 tab-active">
+                        <i class="fas fa-users-cog w-5"></i><span>Hồ sơ Cá nhân & Trả phòng</span>
+                    </button>
+                    <button onclick="showSection('repairs')" id="nav-repairs" class="w-full text-left px-5 py-3 hover:bg-red-800 transition flex items-center space-x-3">
+                        <i class="fas fa-tools w-5"></i><span>Yêu cầu Sửa chữa</span>
+                    </button>
+                    <button onclick="showSection('feedbacks')" id="nav-feedbacks" class="w-full text-left px-5 py-3 hover:bg-red-800 transition flex items-center space-x-3">
+                        <i class="fas fa-comment-dots w-5"></i><span>Phản ánh / Khiếu nại</span>
+                    </button>
+                    <button onclick="showSection('bills')" id="nav-bills" class="w-full text-left px-5 py-3 hover:bg-red-800 transition flex items-center space-x-3">
+                        <i class="fas fa-file-invoice-dollar w-5"></i><span>Hóa đơn & Thanh toán</span>
+                    </button>
+                    <button onclick="showSection('notices')" id="nav-notices" class="w-full text-left px-5 py-3 hover:bg-red-800 transition flex items-center space-x-3">
+                        <i class="fas fa-bullhorn w-5"></i><span>Thông báo KTX</span>
+                    </button>
+                </nav>
+            </div>
+
+            <div class="p-4 border-t border-red-800 space-y-2 text-xs">
+                <button onclick="openChangePassModal()" class="w-full bg-red-800 hover:bg-red-700 text-white py-2 rounded font-medium flex items-center justify-center space-x-1 border border-red-600">
+                    <i class="fas fa-key"></i><span>Đổi mật khẩu</span>
+                </button>
+                <button onclick="logout()" class="w-full bg-gray-900 hover:bg-black text-white py-2 rounded font-bold flex items-center justify-center space-x-1 shadow">
+                    <i class="fas fa-sign-out-alt"></i><span>Đăng xuất</span>
+                </button>
+            </div>
+        </aside>
+
+        <!-- HEADER ĐIỆN THOẠI -->
+        <header class="md:hidden hust-red text-white px-3.5 py-2.5 flex justify-between items-center shadow-md sticky top-0 z-30">
+            <div class="flex items-center space-x-2">
+                <div class="bg-white text-red-700 font-extrabold rounded-md px-2 py-0.5 text-xs shadow">B5</div>
+                <div>
+                    <p id="mobUserName" class="font-bold text-xs leading-tight"></p>
+                    <p id="mobUserRole" class="text-[10px] text-red-200 leading-tight"></p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-1.5">
+                <button onclick="openChangePassModal()" title="Đổi mật khẩu" class="bg-red-800 p-1.5 rounded text-xs">
+                    <i class="fas fa-key"></i>
+                </button>
+                <button onclick="logout()" title="Đăng xuất" class="bg-gray-900 px-2 py-1.5 rounded text-xs font-semibold flex items-center space-x-1">
+                    <i class="fas fa-sign-out-alt"></i><span>Thoát</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- MAIN CONTENT -->
+        <main id="mainScrollArea" class="flex-1 p-3.5 md:p-6 md:h-screen overflow-y-auto pb-24 md:pb-8">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 bg-white p-3 md:p-4 rounded-xl shadow-sm border border-gray-200 gap-2">
+                <div>
+                    <h2 id="pageTitle" class="text-base md:text-xl font-bold text-gray-800 leading-snug">Hồ sơ Cá nhân & Đăng ký Trả phòng</h2>
+                    <p id="roleSubText" class="text-[11px] md:text-xs text-gray-500">Khu nội trú B5 – Đại học Bách Khoa Hà Nội</p>
+                </div>
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-700">SINH VIÊN</span>
+            </div>
+
+            <!-- 1. HỒ SƠ CÁ NHÂN -->
+            <section id="sec-accounts" class="space-y-4">
+                <div class="bg-white p-4 md:p-5 rounded-xl shadow-sm max-w-xl border border-gray-200">
+                    <h3 class="text-sm font-bold text-gray-800 mb-3 border-b pb-2">
+                        <i class="fas fa-id-card text-red-700 mr-1.5"></i>Hồ sơ Chỗ ở & Cá nhân
+                    </h3>
+
+                    <div id="checkoutNoteBox" class="hidden mb-3 p-2.5 rounded-lg text-xs border bg-blue-50 border-blue-200 text-blue-800"></div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div>
+                            <label class="text-gray-500 block">Tên đăng nhập:</label>
+                            <input id="profUsername" disabled class="w-full border bg-gray-100 rounded p-2 mt-0.5 font-mono font-bold">
+                        </div>
+                        <div>
+                            <label class="text-gray-500 block">Mã số SV (MSSV):</label>
+                            <input id="profMSSV" disabled class="w-full border bg-gray-100 rounded p-2 mt-0.5 font-bold">
+                        </div>
+                        <div>
+                            <label class="text-gray-500 block">Họ và tên:</label>
+                            <input id="profName" class="w-full border rounded p-2 mt-0.5">
+                        </div>
+                        <div>
+                            <label class="text-gray-500 block">Email khôi phục:</label>
+                            <input id="profEmail" type="email" class="w-full border rounded p-2 mt-0.5">
+                        </div>
+                        <div>
+                            <label class="text-gray-500 block">Lớp / Khóa:</label>
+                            <input id="profClass" class="w-full border rounded p-2 mt-0.5">
+                        </div>
+                        <div>
+                            <label class="text-gray-500 block">Số điện thoại:</label>
+                            <input id="profPhone" class="w-full border rounded p-2 mt-0.5">
+                        </div>
+                        <div>
+                            <label class="text-gray-500 block">Phòng KTX:</label>
+                            <input id="profRoom" disabled class="w-full border bg-gray-100 rounded p-2 mt-0.5 font-bold text-red-700">
+                        </div>
+                        <div>
+                            <label class="text-gray-500 block">Trạng thái lưu trú:</label>
+                            <input id="profStatus" disabled class="w-full border bg-gray-100 rounded p-2 mt-0.5 font-semibold text-green-700">
+                        </div>
+                    </div>
+                    <div class="mt-4 flex flex-wrap gap-2">
+                        <button type="button" onclick="saveMyProfile()" class="w-full sm:w-auto hust-red hover:bg-red-800 text-white px-4 py-2 rounded-lg text-xs font-semibold">
+                            <i class="fas fa-save mr-1"></i> Lưu thông tin
+                        </button>
+                        <button type="button" id="btnRequestCheckout" onclick="requestCheckout()" class="w-full sm:w-auto bg-gray-700 hover:bg-gray-800 text-white px-4 py-2 rounded-lg text-xs font-semibold">
+                            <i class="fas fa-sign-out-alt mr-1"></i> Gửi đơn trả phòng
+                        </button>
+                        <button type="button" id="btnCancelCheckout" onclick="cancelCheckoutRequest()" class="hidden w-full sm:w-auto bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg text-xs font-semibold">
+                            <i class="fas fa-undo mr-1"></i> Hủy đơn trả phòng
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. BÁO HỎNG & SỬA CHỮA -->
+            <section id="sec-repairs" class="hidden space-y-4">
+                <div class="bg-white p-3.5 md:p-4 rounded-xl shadow-sm border border-gray-200">
+                    <h3 class="font-bold text-gray-800 mb-2.5 text-xs md:text-sm">
+                        <i class="fas fa-wrench text-red-600 mr-1.5"></i>Báo hỏng thiết bị phòng (Kèm hình ảnh)
+                    </h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2 text-xs items-center">
+                        <select id="repRoom" class="border rounded-lg p-2"></select>
+                        <select id="repAsset" class="border rounded-lg p-2">
+                            <option value="Điều hòa">Điều hòa hỏng / không mát</option>
+                            <option value="Vòi sen / Nước">Vòi sen / Đường nước hỏng</option>
+                            <option value="Cửa phòng / Khóa">Khóa cửa / Cửa bị kẹt</option>
+                            <option value="Bóng đèn / Điện">Bóng đèn / Ổ cắm điện</option>
+                            <option value="Bình nóng lạnh">Bình nóng lạnh</option>
+                            <option value="Giường / Tủ">Giường tầng / Tủ đồ</option>
+                            <option value="Wifi / Mạng">Thiết bị Wifi</option>
+                        </select>
+                        <input type="text" id="repDesc" placeholder="Mô tả sự cố..." class="border rounded-lg p-2 sm:col-span-2 md:col-span-1">
+
+                        <div class="flex items-center space-x-2">
+                            <label class="cursor-pointer bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 rounded-lg px-2.5 py-2 text-xs font-semibold flex items-center space-x-1.5 w-full justify-center">
+                                <i class="fas fa-camera text-red-600"></i>
+                                <span id="repImgLabel" class="truncate">Chụp/Chọn ảnh</span>
+                                <input type="file" id="repImageInput" accept="image/*" onchange="previewRepairImage(event)" class="hidden">
+                            </label>
+                            <img id="repImgPreview" class="hidden w-9 h-9 object-cover rounded border border-red-400 flex-shrink-0" alt="Preview">
+                        </div>
+
+                        <button type="button" onclick="submitRepair()" class="hust-red hover:bg-red-800 text-white font-semibold rounded-lg py-2 px-3 text-xs sm:col-span-2 md:col-span-1">
+                            <i class="fas fa-paper-plane mr-1"></i> Gửi Yêu Cầu
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-200">
+                    <div class="overflow-x-auto table-responsive">
+                        <table class="w-full text-left text-xs min-w-[640px]">
+                            <thead class="bg-gray-50 text-gray-600 uppercase text-[10px] border-b">
+                                <tr>
+                                    <th class="p-2.5">Mã YC</th>
+                                    <th class="p-2.5">Phòng</th>
+                                    <th class="p-2.5">Thiết bị</th>
+                                    <th class="p-2.5">Mô tả sự cố</th>
+                                    <th class="p-2.5 text-center">Hình ảnh</th>
+                                    <th class="p-2.5">Người báo</th>
+                                    <th class="p-2.5">Trạng thái</th>
+                                    <th class="p-2.5">Phản hồi</th>
+                                    <th class="p-2.5 text-right">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="repairTableBody" class="divide-y"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. PHẢN ÁNH / KHIẾU NẠI -->
+            <section id="sec-feedbacks" class="hidden space-y-4">
+                <div class="bg-white p-3.5 rounded-xl shadow-sm border border-gray-200">
+                    <h3 class="font-bold text-gray-800 mb-2 text-xs md:text-sm"><i class="fas fa-comment-medical text-red-600 mr-1.5"></i>Gửi phản ánh nội trú</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                        <input type="text" id="fbTitle" placeholder="Tiêu đề..." class="border rounded-lg p-2">
+                        <input type="text" id="fbContent" placeholder="Nội dung chi tiết..." class="border rounded-lg p-2">
+                        <button type="button" onclick="submitFeedback()" class="hust-red hover:bg-red-800 text-white font-semibold rounded-lg py-2 text-xs">
+                            <i class="fas fa-paper-plane mr-1"></i> Gửi Phản Ánh
+                        </button>
+                    </div>
+                </div>
+                <div id="feedbackList" class="space-y-2.5"></div>
+            </section>
+
+            <!-- 4. HÓA ĐƠN & THANH TOÁN VIETQR -->
+            <section id="sec-bills" class="hidden space-y-4">
+                <div class="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-200">
+                    <div class="overflow-x-auto table-responsive">
+                        <table class="w-full text-left text-xs min-w-[580px]">
+                            <thead class="bg-gray-50 text-gray-600 uppercase text-[10px] border-b">
+                                <tr>
+                                    <th class="p-2.5">Mã HĐ</th>
+                                    <th class="p-2.5">Phòng</th>
+                                    <th class="p-2.5">Kỳ thu</th>
+                                    <th class="p-2.5">Tổng cộng</th>
+                                    <th class="p-2.5">Trạng thái</th>
+                                    <th class="p-2.5 text-right">Thanh toán QR</th>
+                                </tr>
+                            </thead>
+                            <tbody id="billTableBody" class="divide-y"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 5. THÔNG BÁO KTX -->
+            <section id="sec-notices" class="hidden space-y-4">
+                <div id="noticeList" class="space-y-2.5"></div>
+            </section>
+        </main>
+
+        <!-- THANH MENU ĐÁY CHO ĐIỆN THOẠI -->
+        <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 flex justify-around items-center h-14 z-40 shadow-lg text-[9px] text-gray-500">
+            <button onclick="showSection('accounts')" id="mnav-accounts" class="flex-1 flex flex-col items-center justify-center py-1 mobile-tab-active">
+                <i class="fas fa-users-cog text-base mb-0.5"></i><span>Hồ sơ</span>
+            </button>
+            <button onclick="showSection('repairs')" id="mnav-repairs" class="flex-1 flex flex-col items-center justify-center py-1">
+                <i class="fas fa-tools text-base mb-0.5"></i><span>Sửa chữa</span>
+            </button>
+            <button onclick="showSection('feedbacks')" id="mnav-feedbacks" class="flex-1 flex flex-col items-center justify-center py-1">
+                <i class="fas fa-comment-dots text-base mb-0.5"></i><span>Phản ánh</span>
+            </button>
+            <button onclick="showSection('bills')" id="mnav-bills" class="flex-1 flex flex-col items-center justify-center py-1">
+                <i class="fas fa-file-invoice-dollar text-base mb-0.5"></i><span>Hóa đơn</span>
+            </button>
+            <button onclick="showSection('notices')" id="mnav-notices" class="flex-1 flex flex-col items-center justify-center py-1">
+                <i class="fas fa-bullhorn text-base mb-0.5"></i><span>Bảng tin</span>
+            </button>
+        </nav>
+    </div>
+
+    <!-- MODAL THANH TOÁN VIETQR -->
+    <div id="vietqrModal" class="fixed inset-0 bg-black/60 hidden items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-2xl p-5 w-full max-w-xs shadow-2xl text-center max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center border-b pb-2 mb-3">
+                <h3 class="font-bold text-sm text-gray-800">
+                    <i class="fas fa-qrcode text-red-700 mr-1"></i>Thanh toán VietQR
+                </h3>
+                <button onclick="closeVietQRModal()" class="text-gray-400 hover:text-gray-600 p-1">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+
+            <div class="bg-gray-50 p-2 rounded-xl border border-gray-200 mb-2.5">
+                <img id="vietqrImg" src="" alt="Mã VietQR" class="w-48 max-w-full mx-auto rounded-lg shadow-sm border bg-white p-1">
+            </div>
+
+            <div class="text-[11px] text-left bg-red-50 p-2.5 rounded-lg border border-red-100 space-y-1 text-gray-700 mb-3">
+                <p>🏦 <b>Ngân hàng:</b> MB Bank</p>
+                <p>💳 <b>Số TK:</b> <span class="font-mono font-bold text-red-700">0041106300306</span></p>
+                <p>💰 <b>Số tiền:</b> <span id="qrAmountText" class="font-bold text-red-700"></span></p>
+                <p>📝 <b>Nội dung:</b> <span id="qrContentText" class="font-mono font-bold text-blue-700 text-[10px] break-all"></span></p>
+            </div>
+
+            <div class="flex space-x-2">
+                <button onclick="closeVietQRModal()" class="w-1/3 py-2 border rounded-lg text-xs font-semibold hover:bg-gray-50">
+                    Đóng
+                </button>
+                <button id="btnConfirmPaid" onclick="confirmStudentPaid()" class="w-2/3 py-2 hust-red hover:bg-red-800 text-white rounded-lg text-xs font-bold shadow">
+                    <i class="fas fa-check-circle mr-1"></i>Đã chuyển tiền
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL XEM ẢNH SỰ CỐ PHÓNG TO -->
+    <div id="imgPreviewModal" onclick="closeImgModal()" class="fixed inset-0 bg-black/80 hidden items-center justify-center z-50 p-3 cursor-pointer">
+        <div class="max-w-md w-full bg-white p-2.5 rounded-xl shadow-2xl text-center" onclick="event.stopPropagation()">
+            <div class="flex justify-between items-center mb-1.5 px-1">
+                <span id="imgModalCaption" class="font-bold text-xs text-gray-800 truncate max-w-[240px]">Ảnh hiện trạng sự cố</span>
+                <button onclick="closeImgModal()" class="text-gray-500 hover:text-red-600 p-1"><i class="fas fa-times"></i></button>
+            </div>
+            <img id="imgModalTarget" src="" class="max-h-[70vh] w-auto mx-auto rounded border" alt="Ảnh sự cố">
+        </div>
+    </div>
+
+    <!-- MODAL ĐỔI MẬT KHẨU -->
+    <div id="passModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-xl p-5 w-full max-w-xs shadow-xl">
+            <h3 class="font-bold text-sm mb-3"><i class="fas fa-key text-red-700 mr-1.5"></i>Đổi mật khẩu</h3>
+            <div class="space-y-2.5 text-xs">
+                <input type="password" id="oldPassInput" placeholder="Mật khẩu hiện tại..." class="w-full border rounded p-2">
+                <input type="password" id="newPassInput" placeholder="Mật khẩu mới..." class="w-full border rounded p-2">
+            </div>
+            <div class="mt-4 flex justify-end space-x-2">
+                <button onclick="closeChangePassModal()" class="px-3 py-1.5 border rounded text-xs">Hủy</button>
+                <button onclick="saveNewPassword()" class="px-3 py-1.5 hust-red text-white rounded text-xs font-semibold">Cập nhật</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/student.js"></script>
+</body>
+</html>
