@@ -950,7 +950,7 @@
     </div>
 
     <!-- ==================== 5. TOÀN BỘ LOGIC JAVASCRIPT ==================== -->
-  <script>
+    <script>
         const STORAGE_KEY = 'KTX_B5_HUST_SINGLE_PAGE_DB_V1';
         const SESSION_KEY = 'KTX_B5_HUST_ACTIVE_SESSION_V1';
 
@@ -1331,8 +1331,7 @@
                 XLSX.utils.book_append_sheet(wb, ws, "DanhSachSinhVien");
                 XLSX.writeFile(wb, "Mau_Nhap_SinhVien_KTX_B5.xlsx");
             } else {
-                let csv = '﻿MSSV,HoTen,LopKhoa,MaPhong,SDT,Email,TenDangNhap,MatKhau
-';
+                let csv = '\uFEFFMSSV,HoTen,LopKhoa,MaPhong,SDT,Email,TenDangNhap,MatKhau\n';
                 sampleData.forEach(r => {
                     csv += `"${r.MSSV}","${r.HoTen}","${r.LopKhoa}","${r.MaPhong}","${r.SDT}","${r.Email}","${r.TenDangNhap}","${r.MatKhau}"
 `;
@@ -1442,8 +1441,7 @@
                 XLSX.utils.book_append_sheet(wb, ws, "DanhSachSinhVien");
                 XLSX.writeFile(wb, "Danh_Sach_Sinh_Vien_KTX_B5.xlsx");
             } else {
-                let csv = '﻿MSSV,HoTen,LopKhoa,MaPhong,SDT,Email,TenDangNhap,MatKhau,TrangThai
-';
+                let csv = '\uFEFFMSSV,HoTen,LopKhoa,MaPhong,SDT,Email,TenDangNhap,MatKhau,TrangThai\n';
                 dataToExport.forEach(s => {
                     csv += `"${s.MSSV}","${s.HoTen}","${s.LopKhoa}","${s.MaPhong}","${s.SDT}","${s.Email}","${s.TenDangNhap}","${s.MatKhau}","${s.TrangThai}"
 `;
@@ -1798,7 +1796,7 @@ Nhập lý do từ chối (có thể để trống):`, '');
                     document.getElementById('pendingCheckoutText').innerText = `Có ${pendingList.length} sinh viên đang gửi yêu cầu trả phòng: ${namesPreview}`;
                     banner.classList.remove('hidden');
                 }
-              } else {
+            } else {
                 navBadge?.classList.add('hidden');
                 banner?.classList.add('hidden');
             }
