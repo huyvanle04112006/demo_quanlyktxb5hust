@@ -950,3 +950,1539 @@
     </div>
 
     <!-- ==================== 5. TOÀN BỘ LOGIC JAVASCRIPT ==================== -->
+<script>
+        const STORAGE_KEY = 'KTX_B5_HUST_SINGLE_PAGE_DB_V1';
+        const SESSION_KEY = 'KTX_B5_HUST_ACTIVE_SESSION_V1';
+
+        const VIETQR_CONFIG = Object.freeze({
+            bankId: 'MB',
+            accountNo: '0041106300306',
+            accountName: 'BAN QUAN LY KTX B5 HUST'
+        });
+
+        const DEFAULT_DATA = {
+            managerAccount: {
+                username: 'quanly_b5',
+                password: 'AdminB5@2026',
+                email: 'huy.lv2414174@sis.hust.edu.vn',
+                name: 'Cô Quản lý Tòa nhà B5',
+                role: 'manager'
+            },
+            rooms: [
+                { id: 'B5-101', floor: 1, type: 'Phòng 6 người', capacity: 6, status: 'Còn trống', assets: '1 Điều hòa, 1 Bình nóng lạnh, 3 Giường tầng, 1 Wifi, 6 Tủ sắt' },
+                { id: 'B5-102', floor: 1, type: 'Phòng 4 người', capacity: 4, status: 'Còn trống', assets: '1 Điều hòa, 1 Bình nóng lạnh, 2 Giường tầng, 1 Wifi, 4 Tủ sắt' },
+                { id: 'B5-201', floor: 2, type: 'Phòng 8 người', capacity: 8, status: 'Còn trống', assets: '2 Quạt trần, 1 Bình nóng lạnh, 4 Giường tầng, 1 Wifi' },
+                { id: 'B5-202', floor: 2, type: 'Phòng 6 người', capacity: 6, status: 'Đang bảo trì', assets: 'Đang bảo dưỡng hệ thống ống nước & vòi sen' }
+            ],
+            students: [
+                { mssv: '202414174', name: 'Lê Văn Huy', email: 'huy.lv2414174@sis.hust.edu.vn', className: 'Điện tử 10-K69', room: 'B5-101', phone: '0988123456', username: '202414174', password: 'sv123456', status: 'Đang ở', checkoutNote: '' },
+                { mssv: '202414138', name: 'Trần Thái Hợp', email: 'hop.tt2414138@sis.hust.edu.vn', className: 'Điện tử 10-K69', room: 'B5-101', phone: '0977654321', username: '202414138', password: 'sv123456', status: 'Đang ở', checkoutNote: '' },
+                { mssv: '202415201', name: 'Nguyễn Minh Tuấn', email: 'tuan.nm2415201@sis.hust.edu.vn', className: 'Tự động hóa 02-K69', room: 'B5-102', phone: '0912333444', username: '202415201', password: 'sv123456', status: 'Đang ở', checkoutNote: '' }
+            ],
+            repairs: [
+                { id: 'SC001', room: 'B5-101', asset: 'Vòi sen / Nước', desc: 'Vòi sen phòng tắm bị rò nước mạnh', image: '', reporter: 'Lê Văn Huy (202414174)', date: '14/10/2026', status: 'Đang xử lý', reply: 'Đã cử thợ kỹ thuật lên tầng 1 kiểm tra' },
+                { id: 'SC002', room: 'B5-102', asset: 'Điều hòa', desc: 'Điều hòa bật không mát, báo đèn nhấp nháy', image: '', reporter: 'Nguyễn Minh Tuấn (202415201)', date: '15/10/2026', status: 'Đang chờ', reply: 'Chưa phản hồi' }
+            ],
+            feedbacks: [
+                { id: 'PA01', student: 'Lê Văn Huy (202414174)', title: 'Đề xuất bổ sung thêm máy giặt tầng 1', content: 'Cuối tuần máy giặt khu B5 thường xuyên quá tải, mong BQL bổ sung thêm.', date: '12/10/2026', status: 'Đã giải quyết', response: 'BQL đã ghi nhận và lên kế hoạch lắp thêm 2 máy giặt vào tháng tới.' }
+            ],
+            bills: [
+                { id: 'HD1001', room: 'B5-101', month: '10/2026', roomFee: 900000, utilFee: 320000, status: 'Chưa thanh toán' },
+                { id: 'HD1002', room: 'B5-102', month: '10/2026', roomFee: 800000, utilFee: 280000, status: 'Chờ xác nhận' }
+            ],
+            notices: [
+                { id: 'TB01', title: 'Kiểm tra định kỳ hệ thống PCCC và Bình nóng lạnh tòa B5', target: 'Toàn bộ KTX B5', content: 'Ban quản lý tòa B5 phối hợp cùng bộ phận kỹ thuật kiểm tra thiết bị điện và PCCC tại tất cả các phòng vào 08:30 sáng Thứ Bảy.', date: '15/10/2026' }
+            ]
+        };
+
+        let db = loadDB();
+        let currentUser = null;
+        let visiblePasswords = {};
+        let roomChartInstance = null;
+        let repairChartInstance = null;
+        let dashboardTaskFilter = 'ALL';
+        let currentRepairImageBase64 = '';
+        let activeBillIdForQR = null;
+
+        function compareRoomAsc(roomA, roomB) {
+            return String(roomA || '').localeCompare(String(roomB || ''), 'vi', { numeric: true, sensitivity: 'base' });
+        }
+
+        function sortAndSyncRoomsStudents(dataObj) {
+            if (!dataObj) return;
+            if (Array.isArray(dataObj.students)) {
+                dataObj.students.forEach(s => {
+                    const rm = String(s.room || 'B5-101').trim();
+                    if (rm && s.status !== 'Đã trả phòng' && Array.isArray(dataObj.rooms) && !dataObj.rooms.some(r => r.id.toLowerCase() === rm.toLowerCase())) {
+                        const floorGuess = rm.includes('-') && rm.split('-')[1] ? parseInt(rm.split('-')[1][0], 10) || 1 : 1;
+                        dataObj.rooms.push({
+                            id: rm,
+                            floor: floorGuess,
+                            type: 'Phòng 6 người',
+                            capacity: 6,
+                            status: 'Còn trống',
+                            assets: '1 Điều hòa, 1 Bình nóng lạnh, 3 Giường tầng, 1 Wifi, 6 Tủ sắt'
+                        });
+                    }
+                });
+            }
+            if (Array.isArray(dataObj.rooms)) {
+                dataObj.rooms.sort((a, b) => compareRoomAsc(a.id, b.id));
+                dataObj.rooms.forEach(r => {
+                    if (r.status !== 'Đang bảo trì') {
+                        const count = (dataObj.students || []).filter(s => s.room === r.id && (s.status === 'Đang ở' || s.status === 'Chờ duyệt trả phòng')).length;
+                        r.status = count >= (r.capacity || 6) ? 'Đã đầy' : 'Còn trống';
+                    }
+                });
+            }
+            if (Array.isArray(dataObj.students)) {
+                dataObj.students.sort((a, b) => {
+                    const cmpRoom = compareRoomAsc(a.room, b.room);
+                    if (cmpRoom !== 0) return cmpRoom;
+                    return String(a.mssv || '').localeCompare(String(b.mssv || ''), 'vi', { numeric: true });
+                });
+            }
+        }
+
+        function loadDB() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    sortAndSyncRoomsStudents(parsed);
+                    return parsed;
+                }
+            } catch (e) {}
+            const fresh = JSON.parse(JSON.stringify(DEFAULT_DATA));
+            sortAndSyncRoomsStudents(fresh);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
+            return fresh;
+        }
+
+        function persistDB() {
+            sortAndSyncRoomsStudents(db);
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+            } catch (e) {
+                alert('Bộ nhớ trình duyệt đã đầy (có thể do ảnh đính kèm quá lớn). Hãy xóa bớt ảnh cũ hoặc khôi phục gốc!');
+            }
+        }
+
+        function getSession() {
+            try {
+                const raw = sessionStorage.getItem(SESSION_KEY);
+                return raw ? JSON.parse(raw) : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function setSession(userObj) {
+            currentUser = userObj;
+            if (userObj) {
+                sessionStorage.setItem(SESSION_KEY, JSON.stringify(userObj));
+            } else {
+                sessionStorage.removeItem(SESSION_KEY);
+            }
+        }
+
+        // ==================== ĐIỀU HƯỚNG MÀN HÌNH CHÍNH ====================
+        function switchToView(viewName) {
+            const loginEl = document.getElementById('loginScreen');
+            const mgrEl = document.getElementById('managerScreen');
+            const stuEl = document.getElementById('studentScreen');
+
+            loginEl.classList.add('hidden');
+            loginEl.classList.remove('flex');
+            mgrEl.classList.add('hidden');
+            mgrEl.classList.remove('flex');
+            stuEl.classList.add('hidden');
+            stuEl.classList.remove('flex');
+
+            if (viewName === 'manager') {
+                mgrEl.classList.remove('hidden');
+                mgrEl.classList.add('flex');
+                initManagerApp();
+            } else if (viewName === 'student') {
+                stuEl.classList.remove('hidden');
+                stuEl.classList.add('flex');
+                initStudentApp();
+            } else {
+                loginEl.classList.remove('hidden');
+                loginEl.classList.add('flex');
+            }
+        }
+
+        // ==================== ĐĂNG NHẬP & QUÊN MẬT KHẨU ====================
+        function quickFillLogin(username, password) {
+            document.getElementById('loginUsername').value = username;
+            document.getElementById('loginPassword').value = password;
+            document.getElementById('loginError').classList.add('hidden');
+        }
+
+        function toggleLoginPass() {
+            const inp = document.getElementById('loginPassword');
+            const icon = document.getElementById('eyeIcon');
+            if (inp.type === 'password') {
+                inp.type = 'text';
+                icon.className = 'fas fa-eye-slash';
+            } else {
+                inp.type = 'password';
+                icon.className = 'fas fa-eye';
+            }
+        }
+
+        function handleLogin(e) {
+            e.preventDefault();
+            db = loadDB();
+            const u = document.getElementById('loginUsername').value.trim();
+            const p = document.getElementById('loginPassword').value;
+            const errBox = document.getElementById('loginError');
+            errBox.classList.add('hidden');
+
+            if (u === db.managerAccount.username && p === db.managerAccount.password) {
+                const user = {
+                    username: db.managerAccount.username,
+                    name: db.managerAccount.name,
+                    email: db.managerAccount.email,
+                    role: 'manager'
+                };
+                setSession(user);
+                switchToView('manager');
+                return;
+            }
+
+            const stu = db.students.find(s => s.username === u && s.password === p);
+            if (stu) {
+                const user = {
+                    username: stu.username,
+                    mssv: stu.mssv,
+                    name: stu.name,
+                    email: stu.email,
+                    room: stu.room,
+                    role: 'student'
+                };
+                setSession(user);
+                switchToView('student');
+                return;
+            }
+
+            errBox.innerText = 'Tên đăng nhập hoặc mật khẩu không đúng!';
+            errBox.classList.remove('hidden');
+        }
+
+        function logout() {
+            setSession(null);
+            document.getElementById('loginPassword').value = '';
+            document.getElementById('loginError').classList.add('hidden');
+            switchToView('login');
+        }
+
+        function openForgotModal() {
+            document.getElementById('forgotEmailInput').value = '';
+            document.getElementById('forgotAlert').classList.add('hidden');
+            document.getElementById('forgotModal').classList.remove('hidden');
+            document.getElementById('forgotModal').classList.add('flex');
+        }
+
+        function closeForgotModal() {
+            document.getElementById('forgotModal').classList.add('hidden');
+            document.getElementById('forgotModal').classList.remove('flex');
+        }
+
+        function handleForgotPassword(e) {
+            e.preventDefault();
+            db = loadDB();
+            const emailInput = document.getElementById('forgotEmailInput').value.trim().toLowerCase();
+            const alertBox = document.getElementById('forgotAlert');
+            const matchedAccounts = [];
+
+            if ((db.managerAccount.email || '').toLowerCase() === emailInput) {
+                matchedAccounts.push({
+                    roleName: 'Cô Quản lý Tòa nhà B5',
+                    username: db.managerAccount.username,
+                    password: db.managerAccount.password
+                });
+            }
+            db.students.forEach(s => {
+                if ((s.email || '').toLowerCase() === emailInput) {
+                    matchedAccounts.push({
+                        roleName: `Sinh viên ${s.name} (Phòng ${s.room})`,
+                        username: s.username,
+                        password: s.password
+                    });
+                }
+            });
+
+            if (matchedAccounts.length === 0) {
+                alertBox.className = 'p-2.5 rounded-lg text-xs font-medium bg-red-50 border border-red-300 text-red-700';
+                alertBox.innerHTML = `<i class="fas fa-exclamation-triangle mr-1"></i> Không tìm thấy tài khoản nào gắn với email này!`;
+                alertBox.classList.remove('hidden');
+                return;
+            }
+
+            const htmlList = matchedAccounts.map(acc =>
+                `<div class="mt-1.5 pt-1.5 border-t border-green-200">
+                    <p class="font-bold">${acc.roleName}</p>
+                    <p>Tên ĐN: <span class="font-mono font-bold">${acc.username}</span> • MK: <span class="font-mono font-bold text-red-700">${acc.password}</span></p>
+                </div>`
+            ).join('');
+
+            alertBox.className = 'p-2.5 rounded-lg text-xs font-medium bg-green-50 border border-green-300 text-green-800';
+            alertBox.innerHTML = `<i class="fas fa-check-circle mr-1"></i> Đã tìm thấy thông tin tài khoản:${htmlList}`;
+            alertBox.classList.remove('hidden');
+        }
+
+        // ==================== MODAL DÙNG CHUNG ====================
+        function openImgModal(src, caption) {
+            document.getElementById('imgModalTarget').src = src;
+            document.getElementById('imgModalCaption').innerText = caption || 'Ảnh sự cố CSVC';
+            document.getElementById('imgPreviewModal').classList.remove('hidden');
+            document.getElementById('imgPreviewModal').classList.add('flex');
+        }
+
+        function closeImgModal() {
+            document.getElementById('imgPreviewModal').classList.add('hidden');
+            document.getElementById('imgPreviewModal').classList.remove('flex');
+        }
+
+        function openChangePassModal() {
+            document.getElementById('oldPassInput').value = '';
+            document.getElementById('newPassInput').value = '';
+            document.getElementById('passModal').classList.remove('hidden');
+            document.getElementById('passModal').classList.add('flex');
+        }
+
+        function closeChangePassModal() {
+            document.getElementById('passModal').classList.add('hidden');
+            document.getElementById('passModal').classList.remove('flex');
+        }
+
+        function saveNewPassword() {
+            const oldP = document.getElementById('oldPassInput').value;
+            const newP = document.getElementById('newPassInput').value.trim();
+            if (!newP || newP.length < 4) return alert('Mật khẩu mới phải có ít nhất 4 ký tự!');
+            if (!currentUser) return;
+
+            if (currentUser.role === 'manager') {
+                if (!db.managerAccount || oldP !== db.managerAccount.password) return alert('Mật khẩu hiện tại không đúng!');
+                db.managerAccount.password = newP;
+                saveMgrDB();
+            } else {
+                const stu = db.students.find(s => s.username === currentUser.username);
+                if (!stu || oldP !== stu.password) return alert('Mật khẩu hiện tại không đúng!');
+                stu.password = newP;
+                saveStuDB();
+            }
+            closeChangePassModal();
+            alert('Đã đổi mật khẩu thành công!');
+        }
+
+        // ==================== LOGIC CỔNG CÁN BỘ QUẢN LÝ ====================
+        function initManagerApp() {
+            if (!currentUser || currentUser.role !== 'manager') return;
+            db = loadDB();
+            document.getElementById('mgrCurrentUserName').innerText = currentUser.name;
+            document.getElementById('mgrMobUserName').innerText = currentUser.name;
+            renderMgrAll();
+            showMgrSection('dashboard');
+        }
+
+        function saveMgrDB() {
+            persistDB();
+            renderMgrAll();
+        }
+
+        function showMgrSection(sec) {
+            const sections = ['dashboard', 'accounts', 'rooms', 'repairs', 'feedbacks', 'bills', 'notices'];
+            const titles = {
+                dashboard: 'Tổng quan & Thống kê KTX B5',
+                accounts: 'Quản lý Tài khoản & Sinh viên (Nhập Excel / Thủ công)',
+                rooms: 'Quản lý & Tra cứu Phòng (Thứ tự tăng dần)',
+                repairs: 'Tiếp nhận & Xử lý Yêu cầu Sửa chữa',
+                feedbacks: 'Tiếp nhận Phản ánh Nội trú',
+                bills: 'Quản lý Hóa đơn & Duyệt Thu phí',
+                notices: 'Bảng tin & Thông báo KTX B5'
+            };
+
+            sections.forEach(s => {
+                document.getElementById('mgr-sec-' + s)?.classList.add('hidden');
+                document.getElementById('mgr-nav-' + s)?.classList.remove('tab-active');
+                document.getElementById('mgr-mnav-' + s)?.classList.remove('mobile-tab-active');
+            });
+
+            document.getElementById('mgr-sec-' + sec)?.classList.remove('hidden');
+            document.getElementById('mgr-nav-' + sec)?.classList.add('tab-active');
+            document.getElementById('mgr-mnav-' + sec)?.classList.add('mobile-tab-active');
+            document.getElementById('mgrPageTitle').innerText = titles[sec] || '';
+            document.getElementById('mgrMainScrollArea')?.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function downloadExcelTemplate() {
+            const sampleData = [
+                { "MSSV": "202415888", "HoTen": "Đỗ Hoàng Long", "LopKhoa": "Điện tử 05-K69", "MaPhong": "B5-101", "SDT": "0988111222", "Email": "long.dh2415888@sis.hust.edu.vn", "TenDangNhap": "202415888", "MatKhau": "sv123456" },
+                { "MSSV": "202415999", "HoTen": "Trần Quỳnh Nga", "LopKhoa": "Vật lý Kỹ thuật 02-K69", "MaPhong": "B5-102", "SDT": "0977333444", "Email": "nga.tq2415999@sis.hust.edu.vn", "TenDangNhap": "202415999", "MatKhau": "sv123456" },
+                { "MSSV": "202414174", "HoTen": "Lê Văn Huy", "LopKhoa": "Điện tử 10-K69", "MaPhong": "B5-101", "SDT": "0988123456", "Email": "huy.lv2414174@sis.hust.edu.vn", "TenDangNhap": "202414174", "MatKhau": "sv123456" }
+            ];
+
+            if (typeof XLSX !== 'undefined') {
+                const ws = XLSX.utils.json_to_sheet(sampleData);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, "DanhSachSinhVien");
+                XLSX.writeFile(wb, "Mau_Nhap_SinhVien_KTX_B5.xlsx");
+            } else {
+                let csv = '﻿MSSV,HoTen,LopKhoa,MaPhong,SDT,Email,TenDangNhap,MatKhau
+';
+                sampleData.forEach(r => {
+                    csv += `"${r.MSSV}","${r.HoTen}","${r.LopKhoa}","${r.MaPhong}","${r.SDT}","${r.Email}","${r.TenDangNhap}","${r.MatKhau}"
+`;
+                });
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = 'Mau_Nhap_SinhVien_KTX_B5.csv';
+                link.click();
+            }
+        }
+
+        function processImportedRows(rows) {
+            if (!rows || rows.length === 0) return alert('File trống hoặc không có dòng dữ liệu hợp lệ!');
+            let insertedCount = 0;
+            let updatedCount = 0;
+
+            rows.forEach(row => {
+                const mssv = String(row["MSSV"] || row["mssv"] || row["Mã số SV"] || row["MaSoSV"] || "").trim();
+                if (!mssv) return;
+
+                const name = String(row["HoTen"] || row["Họ và tên"] || row["ho_ten"] || row["Name"] || "").trim() || `Sinh viên ${mssv}`;
+                const className = String(row["LopKhoa"] || row["Lớp"] || row["Lop"] || row["Khoa"] || "K69 - HUST").trim();
+                const room = String(row["MaPhong"] || row["Phòng"] || row["Phong"] || "B5-101").trim();
+                const phone = String(row["SDT"] || row["Số điện thoại"] || row["Phone"] || "Chưa cập nhật").trim();
+                const email = String(row["Email"] || row["email"] || `${mssv}@sis.hust.edu.vn`).trim();
+                const username = String(row["TenDangNhap"] || row["Tên đăng nhập"] || row["Username"] || mssv).trim();
+                const password = String(row["MatKhau"] || row["Mật khẩu"] || row["Password"] || "sv123456").trim();
+
+                const existingIdx = db.students.findIndex(s => s.mssv === mssv || s.username === username);
+                if (existingIdx >= 0) {
+                    db.students[existingIdx].name = name;
+                    db.students[existingIdx].className = className;
+                    db.students[existingIdx].room = room;
+                    db.students[existingIdx].phone = phone;
+                    db.students[existingIdx].email = email;
+                    if (password) db.students[existingIdx].password = password;
+                    updatedCount++;
+                } else {
+                    db.students.push({ mssv, name, className, room, phone, email, username, password, status: 'Đang ở', checkoutNote: '' });
+                    insertedCount++;
+                }
+            });
+
+            saveMgrDB();
+            alert(`✅ CẬP NHẬT TỪ FILE EXCEL THÀNH CÔNG!
+• Thêm mới: ${insertedCount} sinh viên
+• Cập nhật: ${updatedCount} sinh viên
+• Đã lưu dữ liệu và sắp xếp các phòng theo thứ tự tăng dần.`);
+        }
+
+        function handleExcelUpload(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            if (typeof XLSX !== 'undefined') {
+                reader.onload = function(evt) {
+                    try {
+                        const data = new Uint8Array(evt.target.result);
+                        const workbook = XLSX.read(data, { type: 'array' });
+                        const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { defval: "" });
+                        processImportedRows(rows);
+                    } catch (err) {
+                        alert('Không thể đọc file! Hãy kiểm tra lại định dạng (.xlsx, .xls, .csv).');
+                    } finally {
+                        e.target.value = '';
+                    }
+                };
+                reader.readAsArrayBuffer(file);
+            } else {
+                reader.onload = function(evt) {
+                    try {
+                        const lines = evt.target.result.split(/
+?
+/).filter(l => l.trim().length > 0);
+                        if (lines.length < 2) return alert('File không có dữ liệu!');
+                        const headers = lines[0].split(',').map(h => h.replace(/^"|"$/g, '').trim());
+                        const rows = lines.slice(1).map(line => {
+                            const vals = line.split(',').map(v => v.replace(/^"|"$/g, '').trim());
+                            const obj = {};
+                            headers.forEach((h, idx) => { obj[h] = vals[idx] || ''; });
+                            return obj;
+                        });
+                        processImportedRows(rows);
+                    } catch (err) {
+                        alert('Lỗi đọc file CSV!');
+                    } finally {
+                        e.target.value = '';
+                    }
+                };
+                reader.readAsText(file, 'UTF-8');
+            }
+        }
+
+        function exportExcelStudents() {
+            if (!db.students || db.students.length === 0) return alert('Chưa có dữ liệu sinh viên!');
+            sortAndSyncRoomsStudents(db);
+            const dataToExport = db.students.map(s => ({
+                "MSSV": s.mssv, "HoTen": s.name, "LopKhoa": s.className, "MaPhong": s.room,
+                "SDT": s.phone, "Email": s.email || '', "TenDangNhap": s.username, "MatKhau": s.password, "TrangThai": s.status
+            }));
+
+            if (typeof XLSX !== 'undefined') {
+                const ws = XLSX.utils.json_to_sheet(dataToExport);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, "DanhSachSinhVien");
+                XLSX.writeFile(wb, "Danh_Sach_Sinh_Vien_KTX_B5.xlsx");
+            } else {
+                let csv = '﻿MSSV,HoTen,LopKhoa,MaPhong,SDT,Email,TenDangNhap,MatKhau,TrangThai
+';
+                dataToExport.forEach(s => {
+                    csv += `"${s.MSSV}","${s.HoTen}","${s.LopKhoa}","${s.MaPhong}","${s.SDT}","${s.Email}","${s.TenDangNhap}","${s.MatKhau}","${s.TrangThai}"
+`;
+                });
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = 'Danh_Sach_Sinh_Vien_KTX_B5.csv';
+                link.click();
+            }
+        }
+
+        function setDashboardTaskFilter(filterType) {
+            dashboardTaskFilter = filterType;
+            renderDashboardTasks();
+        }
+
+        function renderDashboardTasks() {
+            const repairTasks = (db.repairs || [])
+                .filter(r => r.status !== 'Đã hoàn thành')
+                .map(r => ({
+                    type: 'REPAIR',
+                    typeLabel: 'Sửa chữa CSVC',
+                    typeIcon: 'fa-tools',
+                    typeBadge: 'bg-amber-100 text-amber-800 border border-amber-200',
+                    who: r.reporter || 'Sinh viên',
+                    room: r.room,
+                    title: `[${r.id}] ${r.asset}`,
+                    detail: r.desc,
+                    image: r.image || '',
+                    date: r.date || '',
+                    status: r.status,
+                    statusBadge: r.status === 'Đang xử lý' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-800',
+                    actionsHtml: `
+                        <button onclick="updateRepairStatus('${r.id}')" class="bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 rounded text-[11px] font-semibold">
+                            <i class="fas fa-wrench mr-1"></i>Xử lý
+                        </button>
+                        <button onclick="showMgrSection('repairs')" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px]" title="Mở mục Sửa chữa">
+                            <i class="fas fa-external-link-alt"></i>
+                        </button>
+                    `
+                }));
+
+            const checkoutTasks = (db.students || [])
+                .filter(s => s.status === 'Chờ duyệt trả phòng')
+                .map(s => ({
+                    type: 'CHECKOUT',
+                    typeLabel: 'Yêu cầu trả phòng',
+                    typeIcon: 'fa-sign-out-alt',
+                    typeBadge: 'bg-purple-100 text-purple-800 border border-purple-200',
+                    who: `${s.name} (${s.mssv})`,
+                    room: s.room,
+                    title: `Đơn xin trả phòng ${s.room}`,
+                    detail: `Lớp: ${s.className || 'N/A'} • SĐT: ${s.phone || 'N/A'}`,
+                    image: '',
+                    date: '',
+                    status: s.status,
+                    statusBadge: 'bg-amber-100 text-amber-800 border border-amber-300',
+                    actionsHtml: `
+                        <button onclick="approveCheckout('${s.username}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1 rounded text-[11px] font-semibold">
+                            <i class="fas fa-check mr-0.5"></i>Đồng ý trả
+                        </button>
+                        <button onclick="rejectCheckout('${s.username}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2 py-1 rounded text-[11px] font-semibold">
+                            <i class="fas fa-times mr-0.5"></i>Từ chối
+                        </button>
+                    `
+                }));
+
+            const feedbackTasks = (db.feedbacks || [])
+                .filter(f => f.status !== 'Đã giải quyết')
+                .map(f => ({
+                    type: 'FEEDBACK',
+                    typeLabel: 'Phản ánh / Khiếu nại',
+                    typeIcon: 'fa-comment-dots',
+                    typeBadge: 'bg-rose-100 text-rose-800 border border-rose-200',
+                    who: f.student || 'Sinh viên',
+                    room: '',
+                    title: `[${f.id}] ${f.title}`,
+                    detail: f.content,
+                    image: '',
+                    date: f.date || '',
+                    status: f.status,
+                    statusBadge: 'bg-amber-100 text-amber-800',
+                    actionsHtml: `
+                        <button onclick="resolveFeedback('${f.id}')" class="hust-red hover:bg-red-800 text-white px-2.5 py-1 rounded text-[11px] font-semibold">
+                            <i class="fas fa-reply mr-1"></i>Phản hồi
+                        </button>
+                        <button onclick="showMgrSection('feedbacks')" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px]" title="Mở mục Phản ánh">
+                            <i class="fas fa-external-link-alt"></i>
+                        </button>
+                    `
+                }));
+
+            const billTasks = (db.bills || [])
+                .filter(b => b.status === 'Chờ xác nhận')
+                .map(b => {
+                    const total = (b.roomFee || 0) + (b.utilFee || 0);
+                    return {
+                        type: 'BILL',
+                        typeLabel: 'Xác nhận chuyển khoản',
+                        typeIcon: 'fa-file-invoice-dollar',
+                        typeBadge: 'bg-blue-100 text-blue-800 border border-blue-200',
+                        who: `Đại diện phòng ${b.room}`,
+                        room: b.room,
+                        title: `[${b.id}] Kỳ ${b.month} • ${total.toLocaleString('vi-VN')} đ`,
+                        detail: 'Sinh viên đã xác nhận chuyển khoản VietQR, chờ Cô Quản lý kiểm tra và duyệt.',
+                        image: '',
+                        date: '',
+                        status: b.status,
+                        statusBadge: 'bg-blue-100 text-blue-700',
+                        actionsHtml: `
+                            <button onclick="confirmBill('${b.id}')" class="bg-green-600 hover:bg-green-700 text-white px-2.5 py-1 rounded text-[11px] font-semibold">
+                                <i class="fas fa-check-circle mr-1"></i>Duyệt thu
+                            </button>
+                            <button onclick="showMgrSection('bills')" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px]" title="Mở mục Hóa đơn">
+                                <i class="fas fa-external-link-alt"></i>
+                            </button>
+                        `
+                    };
+                });
+
+            const allTasks = [...checkoutTasks, ...repairTasks, ...feedbackTasks, ...billTasks];
+
+            const counts = {
+                ALL: allTasks.length,
+                REPAIR: repairTasks.length,
+                CHECKOUT: checkoutTasks.length,
+                FEEDBACK: feedbackTasks.length,
+                BILL: billTasks.length
+            };
+
+            Object.keys(counts).forEach(k => {
+                const cntEl = document.getElementById('dcnt-' + k);
+                if (cntEl) cntEl.innerText = counts[k];
+
+                const tabEl = document.getElementById('dtab-' + k);
+                if (tabEl) {
+                    tabEl.className = dashboardTaskFilter === k
+                        ? 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-700 text-white shadow-sm transition'
+                        : 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-gray-600 border hover:bg-gray-100 transition';
+                }
+            });
+
+            const countBadge = document.getElementById('dashTaskCountBadge');
+            if (countBadge) countBadge.innerText = allTasks.length;
+
+            const navDashBadge = document.getElementById('navDashboardBadge');
+            if (navDashBadge) {
+                if (allTasks.length > 0) {
+                    navDashBadge.innerText = allTasks.length;
+                    navDashBadge.classList.remove('hidden');
+                } else {
+                    navDashBadge.classList.add('hidden');
+                }
+            }
+
+            const visibleTasks = dashboardTaskFilter === 'ALL'
+                ? allTasks
+                : allTasks.filter(t => t.type === dashboardTaskFilter);
+
+            const tbody = document.getElementById('dashboardTasksBody');
+            if (!tbody) return;
+
+            if (visibleTasks.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="5" class="p-8 text-center text-gray-400">
+                            <i class="fas fa-check-circle text-2xl text-emerald-500 mb-1.5 block"></i>
+                            <p class="font-semibold text-gray-600 text-xs">Không có công việc tồn đọng trong mục này!</p>
+                            <p class="text-[11px] mt-0.5">Mọi yêu cầu sửa chữa, trả phòng và phản ánh của sinh viên đã được xử lý.</p>
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = visibleTasks.map(t => {
+                const roomTag = t.room
+                    ? `<span class="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-red-50 border border-red-200 font-bold text-red-700 text-[10px]">${t.room}</span>`
+                    : '';
+                const imgThumb = t.image
+                    ? `<img src="${t.image}" onclick="openImgModal('${t.image}', '${t.room} - ${t.title}')" class="w-8 h-8 object-cover rounded border border-gray-300 cursor-pointer flex-shrink-0" title="Xem ảnh sự cố">`
+                    : '';
+
+                return `
+                    <tr class="hover:bg-red-50/30 transition">
+                        <td class="p-2.5 pl-4 whitespace-nowrap">
+                            <span class="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold ${t.typeBadge}">
+                                <i class="fas ${t.typeIcon}"></i>
+                                <span>${t.typeLabel}</span>
+                            </span>
+                        </td>
+                        <td class="p-2.5 whitespace-nowrap">
+                            <p class="font-semibold text-gray-800">${t.who}</p>
+                            ${roomTag}
+                        </td>
+                        <td class="p-2.5 max-w-[320px]">
+                            <div class="flex items-center space-x-2">
+                                ${imgThumb}
+                                <div class="min-w-0">
+                                    <p class="font-bold text-gray-800 truncate" title="${t.title}">${t.title}</p>
+                                    <p class="text-[11px] text-gray-500 truncate" title="${t.detail}">${t.detail}</p>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="p-2.5 whitespace-nowrap">
+                            <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${t.statusBadge}">${t.status}</span>
+                            ${t.date ? `<p class="text-[10px] text-gray-400 mt-0.5">${t.date}</p>` : ''}
+                        </td>
+                        <td class="p-2.5 pr-4 text-right space-x-1 whitespace-nowrap">
+                            ${t.actionsHtml}
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderDashboard() {
+            const emptyRooms = db.rooms.filter(r => r.status === 'Còn trống').length;
+            const activeStudents = db.students.filter(s => s.status === 'Đang ở' || s.status === 'Chờ duyệt trả phòng').length;
+            const pendingRepairs = db.repairs.filter(r => r.status !== 'Đã hoàn thành').length;
+            const unpaidBills = db.bills.filter(b => b.status !== 'Đã thanh toán').length;
+            const paidAmount = db.bills.filter(b => b.status === 'Đã thanh toán').reduce((sum, b) => sum + b.roomFee + b.utilFee, 0);
+
+            document.getElementById('statTotalRooms').innerText = db.rooms.length;
+            document.getElementById('statEmptyRooms').innerText = `${emptyRooms} phòng còn chỗ`;
+            document.getElementById('statTotalStudents').innerText = db.students.length;
+            document.getElementById('statActiveStudents').innerText = `${activeStudents} đang ở`;
+            document.getElementById('statPendingRepairs').innerText = pendingRepairs;
+            document.getElementById('statUnpaidBills').innerText = unpaidBills;
+            document.getElementById('statRevenue').innerText = `Đã thu: ${paidAmount.toLocaleString('vi-VN')} đ`;
+
+            renderDashboardTasks();
+
+            if (typeof Chart === 'undefined') return;
+
+            const roomCounts = [
+                db.rooms.filter(r => r.status === 'Còn trống').length,
+                db.rooms.filter(r => r.status === 'Đã đầy').length,
+                db.rooms.filter(r => r.status === 'Đang bảo trì').length
+            ];
+            if (roomChartInstance) roomChartInstance.destroy();
+            roomChartInstance = new Chart(document.getElementById('roomChart'), {
+                type: 'doughnut',
+                data: {
+                    labels: ['Còn trống', 'Đã đầy', 'Bảo trì'],
+                    datasets: [{ data: roomCounts, backgroundColor: ['#16a34a', '#2563eb', '#dc2626'] }]
+                },
+                options: { plugins: { legend: { position: 'bottom' } }, maintainAspectRatio: false }
+            });
+
+            const repCounts = [
+                db.repairs.filter(r => r.status === 'Đang chờ').length,
+                db.repairs.filter(r => r.status === 'Đang xử lý').length,
+                db.repairs.filter(r => r.status === 'Đã hoàn thành').length
+            ];
+            if (repairChartInstance) repairChartInstance.destroy();
+            repairChartInstance = new Chart(document.getElementById('repairChart'), {
+                type: 'bar',
+                data: {
+                    labels: ['Đang chờ', 'Đang xử lý', 'Hoàn thành'],
+                    datasets: [{ label: 'Yêu cầu', data: repCounts, backgroundColor: ['#f59e0b', '#3b82f6', '#10b981'] }]
+                },
+                options: { scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }, plugins: { legend: { display: false } }, maintainAspectRatio: false }
+            });
+        }
+
+        function syncUsernameFromMSSV() {
+            document.getElementById('accUsername').value = document.getElementById('accMSSV').value.trim();
+        }
+        function generateRandomPass() {
+            document.getElementById('accPassword').value = 'sv' + Math.floor(100000 + Math.random() * 900000);
+        }
+        function toggleRowPassword(username) {
+            visiblePasswords[username] = !visiblePasswords[username];
+            renderAccounts();
+        }
+
+        function createStudentAccount() {
+            const mssv = document.getElementById('accMSSV').value.trim();
+            const name = document.getElementById('accName').value.trim();
+            const email = document.getElementById('accEmail').value.trim() || `${mssv}@sis.hust.edu.vn`;
+            const className = document.getElementById('accClass').value.trim() || 'K69 - HUST';
+            const phone = document.getElementById('accPhone').value.trim() || 'Chưa cập nhật';
+            const room = document.getElementById('accRoom').value;
+            const username = document.getElementById('accUsername').value.trim();
+            const password = document.getElementById('accPassword').value.trim();
+
+            if (!mssv || !name || !username || !password) return alert('Vui lòng nhập đầy đủ MSSV, Họ tên, Tên đăng nhập và Mật khẩu!');
+            if ((db.managerAccount && username === db.managerAccount.username) || db.students.some(s => s.username === username)) {
+                return alert('Tên đăng nhập này đã tồn tại!');
+            }
+            if (db.students.some(s => s.mssv === mssv)) return alert('Mã số sinh viên (MSSV) này đã có tài khoản!');
+
+            db.students.push({ mssv, name, email, className, room, phone, username, password, status: 'Đang ở', checkoutNote: '' });
+
+            ['accMSSV', 'accName', 'accEmail', 'accClass', 'accPhone', 'accUsername'].forEach(id => {
+                document.getElementById(id).value = '';
+            });
+            generateRandomPass();
+
+            saveMgrDB();
+            alert(`Đã tạo tài khoản thành công cho SV ${name} (Phòng ${room})!`);
+        }
+
+        function filterOnlyPendingCheckout() {
+            document.getElementById('filterAccountStatus').value = 'Chờ duyệt trả phòng';
+            document.getElementById('filterAccountRoom').value = 'ALL';
+            document.getElementById('searchAccount').value = '';
+            renderAccounts();
+        }
+
+        function approveCheckout(username) {
+            const stu = db.students.find(s => s.username === username);
+            if (!stu) return;
+            if (!confirm(`Xác nhận ĐỒNG Ý cho sinh viên ${stu.name} (${stu.mssv}) trả phòng ${stu.room}?`)) return;
+
+            stu.status = 'Đã trả phòng';
+            stu.checkoutNote = `Đã được Cô Quản lý duyệt trả phòng ${stu.room} ngày ${new Date().toLocaleDateString('vi-VN')}.`;
+            saveMgrDB();
+            alert(`Đã đồng ý cho SV ${stu.name} trả phòng ${stu.room}! Trạng thái phòng đã được cập nhật.`);
+        }
+
+        function rejectCheckout(username) {
+            const stu = db.students.find(s => s.username === username);
+            if (!stu) return;
+            const reason = prompt(`Từ chối yêu cầu trả phòng của SV ${stu.name} (${stu.mssv})?
+Nhập lý do từ chối (có thể để trống):`, '');
+            if (reason === null) return;
+
+            stu.status = 'Đang ở';
+            stu.checkoutNote = reason.trim()
+                ? `Yêu cầu trả phòng bị từ chối: ${reason.trim()}`
+                : `Yêu cầu trả phòng ngày ${new Date().toLocaleDateString('vi-VN')} không được duyệt. Vui lòng liên hệ BQL.`;
+            saveMgrDB();
+            alert(`Đã từ chối yêu cầu trả phòng của SV ${stu.name}. Trạng thái SV quay lại "Đang ở".`);
+        }
+
+        function renderAccounts() {
+            sortAndSyncRoomsStudents(db);
+
+            const pendingList = db.students.filter(s => s.status === 'Chờ duyệt trả phòng');
+            const navBadge = document.getElementById('navCheckoutBadge');
+            const banner = document.getElementById('pendingCheckoutBanner');
+            if (pendingList.length > 0) {
+                if (navBadge) {
+                    navBadge.innerText = pendingList.length;
+                    navBadge.classList.remove('hidden');
+                }
+                if (banner) {
+                    const namesPreview = pendingList.slice(0, 3).map(s => `${s.name} (${s.room})`).join(', ') + (pendingList.length > 3 ? '...' : '');
+                    document.getElementById('pendingCheckoutText').innerText = `Có ${pendingList.length} sinh viên đang gửi yêu cầu trả phòng: ${namesPreview}`;
+                    banner.classList.remove('hidden');
+                }
+                } else {
+                navBadge?.classList.add('hidden');
+                banner?.classList.add('hidden');
+            }
+
+            document.getElementById('accRoom').innerHTML = db.rooms.map(r => `<option value="${r.id}">${r.id} (${r.status})</option>`).join('');
+            document.getElementById('billRoom').innerHTML = db.rooms.map(r => `<option value="${r.id}">${r.id}</option>`).join('');
+            document.getElementById('noticeTarget').innerHTML = `<option value="Toàn bộ KTX B5">Toàn bộ KTX B5</option>` + db.rooms.map(r => `<option value="Phòng ${r.id}">Phòng ${r.id}</option>`).join('');
+
+            const filterRoomEl = document.getElementById('filterAccountRoom');
+            const currentSelectedRoom = filterRoomEl.value || 'ALL';
+            filterRoomEl.innerHTML = `<option value="ALL">Tất cả phòng (${db.rooms.length} phòng)</option>` +
+                db.rooms.map(r => {
+                    const cnt = db.students.filter(s => s.room === r.id && s.status !== 'Đã trả phòng').length;
+                    return `<option value="${r.id}">Phòng ${r.id} (${cnt} SV)</option>`;
+                }).join('');
+            if ([...filterRoomEl.options].some(o => o.value === currentSelectedRoom)) {
+                filterRoomEl.value = currentSelectedRoom;
+            }
+
+            document.getElementById('lblTotalStudentsBadge').innerText = db.students.length;
+
+            const q = (document.getElementById('searchAccount').value || '').toLowerCase();
+            const roomFilter = filterRoomEl.value;
+            const statusFilter = document.getElementById('filterAccountStatus')?.value || 'ALL';
+            const sortMode = document.getElementById('sortAccountMode').value;
+
+            let filtered = db.students.filter(s => {
+                const matchRoom = (roomFilter === 'ALL' || s.room === roomFilter);
+                const matchStatus = (statusFilter === 'ALL' || s.status === statusFilter);
+                const matchText = (s.mssv || '').toLowerCase().includes(q) ||
+                                  (s.name || '').toLowerCase().includes(q) ||
+                                  (s.username || '').toLowerCase().includes(q) ||
+                                  (s.room || '').toLowerCase().includes(q) ||
+                                  (s.className || '').toLowerCase().includes(q);
+                return matchRoom && matchStatus && matchText;
+            });
+
+            filtered.sort((a, b) => {
+                if (sortMode === 'MSSV_ASC') return String(a.mssv || '').localeCompare(String(b.mssv || ''), 'vi', { numeric: true });
+                if (sortMode === 'NAME_ASC') return String(a.name || '').localeCompare(String(b.name || ''), 'vi');
+                const cmpR = compareRoomAsc(a.room, b.room);
+                return cmpR !== 0 ? cmpR : String(a.mssv || '').localeCompare(String(b.mssv || ''), 'vi', { numeric: true });
+            });
+
+            const tbody = document.getElementById('accountTableBody');
+            tbody.innerHTML = filtered.map((s, index) => {
+                const stColor = s.status === 'Đang ở'
+                    ? 'bg-green-100 text-green-700'
+                    : (s.status === 'Chờ duyệt trả phòng'
+                        ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                        : 'bg-gray-200 text-gray-700');
+                const isShown = !!visiblePasswords[s.username];
+                const displayPass = isShown ? s.password : '••••••';
+
+                const checkoutBtns = s.status === 'Chờ duyệt trả phòng'
+                    ? `
+                        <button onclick="approveCheckout('${s.username}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1 rounded text-[11px] font-semibold" title="Đồng ý cho sinh viên trả phòng">
+                            <i class="fas fa-check mr-0.5"></i>Đồng ý trả
+                        </button>
+                        <button onclick="rejectCheckout('${s.username}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2 py-1 rounded text-[11px] font-semibold" title="Từ chối yêu cầu trả phòng">
+                            <i class="fas fa-times mr-0.5"></i>Từ chối
+                        </button>
+                      `
+                    : '';
+
+                return `
+                    <tr class="${s.status === 'Chờ duyệt trả phòng' ? 'bg-amber-50/40' : ''} hover:bg-red-50/40 transition">
+                        <td class="p-2.5 text-gray-400 font-semibold">${index + 1}</td>
+                        <td class="p-2.5 font-bold text-gray-800">${s.mssv}</td>
+                        <td class="p-2.5 font-medium">${s.name}</td>
+                        <td class="p-2.5"><span class="px-2 py-0.5 rounded bg-red-50 border border-red-200 font-bold text-red-700">${s.room}</span></td>
+                        <td class="p-2.5 text-gray-500">${s.className || ''}<br><span class="text-[10px] text-gray-400">${s.phone || ''}</span></td>
+                        <td class="p-2.5 font-mono text-[11px] font-bold text-blue-700">${s.username}</td>
+                        <td class="p-2.5 font-mono text-[11px] whitespace-nowrap">
+                            <span class="bg-gray-100 px-1.5 py-0.5 rounded border">${displayPass}</span>
+                            <button onclick="toggleRowPassword('${s.username}')" class="ml-1 text-gray-500 hover:text-gray-800 p-0.5">
+                                <i class="fas ${isShown ? 'fa-eye-slash' : 'fa-eye'}"></i>
+                            </button>
+                        </td>
+                        <td class="p-2.5 whitespace-nowrap"><span class="px-2 py-0.5 rounded text-[10px] font-semibold ${stColor}">${s.status}</span></td>
+                        <td class="p-2.5 text-right space-x-1 whitespace-nowrap">
+                            ${checkoutBtns}
+                            <button onclick="changeStudentRoom('${s.username}')" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px]">Phòng</button>
+                            <button onclick="resetStudentPassword('${s.username}')" class="bg-blue-600 hover:bg-blue-700 text-white px-2 py-1 rounded text-[11px]">Đổi MK</button>
+                            <button onclick="deleteStudentAccount('${s.username}')" class="bg-red-600 hover:bg-red-700 text-white px-2 py-1 rounded text-[11px]">Xóa</button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function resetStudentPassword(username) {
+            const stu = db.students.find(s => s.username === username);
+            if (!stu) return;
+            const newPass = prompt(`Cập nhật Mật khẩu mới cho SV ${stu.name} (Tên ĐN: ${stu.username}):`, stu.password);
+            if (!newPass) return;
+            stu.password = newPass.trim();
+            saveMgrDB();
+            alert(`Đã cập nhật mật khẩu cho SV ${stu.name}!`);
+        }
+
+        function changeStudentRoom(username) {
+            const stu = db.students.find(s => s.username === username);
+            if (!stu) return;
+            const newRoom = prompt(`Nhập mã phòng mới cho SV ${stu.name}:`, stu.room);
+            if (newRoom && newRoom.trim()) {
+                stu.room = newRoom.trim();
+                if (stu.status === 'Đã trả phòng') {
+                    stu.status = 'Đang ở';
+                    stu.checkoutNote = '';
+                }
+                saveMgrDB();
+            }
+        }
+
+        function deleteStudentAccount(username) {
+            const stu = db.students.find(s => s.username === username);
+            if (!stu) return;
+            if (confirm(`Xóa tài khoản của sinh viên ${stu.name} (${stu.mssv})?`)) {
+                db.students = db.students.filter(s => s.username !== username);
+                saveMgrDB();
+            }
+        }
+
+        function renderRooms() {
+            sortAndSyncRoomsStudents(db);
+            const q = document.getElementById('searchRoom').value.toLowerCase();
+            const statusFilter = document.getElementById('filterRoomStatus').value;
+            const grid = document.getElementById('roomGrid');
+
+            grid.innerHTML = db.rooms
+                .filter(r => r.id.toLowerCase().includes(q) && (statusFilter === 'ALL' || r.status === statusFilter))
+                .map(r => {
+                    const occupants = db.students.filter(s => s.room === r.id && (s.status === 'Đang ở' || s.status === 'Chờ duyệt trả phòng'));
+                    const badgeClass = r.status === 'Còn trống' ? 'bg-green-100 text-green-700' : (r.status === 'Đã đầy' ? 'bg-blue-100 text-blue-700' : 'bg-red-100 text-red-700');
+                    return `
+                        <div class="bg-white p-3.5 rounded-xl shadow-sm border border-gray-200 flex flex-col justify-between">
+                            <div>
+                                <div class="flex justify-between items-center mb-1.5">
+                                    <h4 class="text-base font-bold text-gray-800">${r.id}</h4>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${badgeClass}">${r.status}</span>
+                                </div>
+                                <p class="text-[11px] text-gray-500 mb-2">${r.type} • Đang ở: <b>${occupants.length}/${r.capacity} SV</b></p>
+                                <div class="bg-gray-50 p-2.5 rounded-lg border text-[11px] text-gray-700 mb-2">
+                                    <p class="font-semibold text-gray-800 mb-0.5"><i class="fas fa-couch mr-1 text-red-600"></i>CSVC:</p>
+                                    <p class="line-clamp-2">${r.assets}</p>
+                                </div>
+                                <p class="text-[11px] text-gray-500"><b>SV (${occupants.length}):</b> ${occupants.length ? occupants.map(o => o.name).join(', ') : 'Chưa có'}</p>
+                            </div>
+                            <div class="mt-3 pt-2.5 border-t flex justify-between items-center text-xs">
+                                <button onclick="cycleRoomStatus('${r.id}')" class="text-blue-600 hover:underline">Đổi TT</button>
+                                <button onclick="editRoomAssets('${r.id}')" class="text-amber-600 hover:underline">Sửa CSVC</button>
+                                <button onclick="deleteRoom('${r.id}')" class="text-red-600 hover:underline">Xóa</button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+        }
+
+        function openRoomModal() { document.getElementById('roomModal').classList.remove('hidden'); document.getElementById('roomModal').classList.add('flex'); }
+        function closeRoomModal() { document.getElementById('roomModal').classList.add('hidden'); document.getElementById('roomModal').classList.remove('flex'); }
+        function saveRoom() {
+            const id = document.getElementById('modRoomId').value.trim();
+            if (!id) return alert('Vui lòng nhập mã phòng!');
+            db.rooms.push({
+                id, floor: 3,
+                type: document.getElementById('modRoomType').value,
+                capacity: Number(document.getElementById('modRoomCap').value),
+                status: document.getElementById('modRoomStatus').value,
+                assets: document.getElementById('modRoomAssets').value || '1 Điều hòa, 1 Bình nóng lạnh, Giường tầng'
+            });
+            closeRoomModal();
+            saveMgrDB();
+        }
+        function cycleRoomStatus(id) {
+            const r = db.rooms.find(x => x.id === id);
+            const order = ['Còn trống', 'Đã đầy', 'Đang bảo trì'];
+            r.status = order[(order.indexOf(r.status) + 1) % order.length];
+            saveMgrDB();
+        }
+        function editRoomAssets(id) {
+            const r = db.rooms.find(x => x.id === id);
+            const updated = prompt(`Cập nhật thiết bị CSVC phòng ${id}:`, r.assets);
+            if (updated !== null) { r.assets = updated; saveMgrDB(); }
+        }
+        function deleteRoom(id) {
+            if (confirm('Xóa phòng ' + id + '?')) {
+                db.rooms = db.rooms.filter(r => r.id !== id);
+                saveMgrDB();
+            }
+        }
+
+        function renderMgrRepairs() {
+            const tbody = document.getElementById('mgrRepairTableBody');
+            tbody.innerHTML = db.repairs.map(r => {
+                const badge = r.status === 'Đã hoàn thành' ? 'bg-green-100 text-green-700' : (r.status === 'Đang xử lý' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700');
+                const imgHtml = r.image
+                    ? `<img src="${r.image}" onclick="openImgModal('${r.image}', '${r.room} - ${r.asset}')" class="w-9 h-9 object-cover rounded border border-gray-300 mx-auto cursor-pointer" title="Xem ảnh">`
+                    : `<span class="text-[10px] text-gray-400 italic">Không</span>`;
+                return `
+                    <tr>
+                        <td class="p-2.5 font-bold">${r.id}</td>
+                        <td class="p-2.5 font-semibold text-red-700">${r.room}</td>
+                        <td class="p-2.5">${r.asset}</td>
+                        <td class="p-2.5 max-w-[180px] truncate" title="${r.desc}">${r.desc}</td>
+                        <td class="p-2.5 text-center">${imgHtml}</td>
+                        <td class="p-2.5 text-gray-500">${r.reporter}</td>
+                        <td class="p-2.5"><span class="px-2 py-0.5 rounded text-[10px] font-semibold ${badge}">${r.status}</span></td>
+                        <td class="p-2.5 text-gray-600 truncate max-w-[120px]">${r.reply}</td>
+                        <td class="p-2.5 text-right whitespace-nowrap space-x-1">
+                            <button onclick="updateRepairStatus('${r.id}')" class="bg-blue-600 text-white px-2 py-1 rounded text-[11px]">Xử lý</button>
+                            <button onclick="deleteRepair('${r.id}')" class="bg-red-600 text-white px-2 py-1 rounded text-[11px]"><i class="fas fa-trash"></i></button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function updateRepairStatus(id) {
+            const r = db.repairs.find(x => x.id === id);
+            const nextStatus = r.status === 'Đang chờ' ? 'Đang xử lý' : 'Đã hoàn thành';
+            const note = prompt(`Cập nhật phiếu ${id} sang "${nextStatus}". Nhập phản hồi:`, r.reply);
+            if (note !== null) {
+                r.status = nextStatus;
+                r.reply = note || 'Đã xử lý';
+                saveMgrDB();
+            }
+        }
+        function deleteRepair(id) { db.repairs = db.repairs.filter(r => r.id !== id); saveMgrDB(); }
+
+        function renderMgrFeedbacks() {
+            const list = document.getElementById('mgrFeedbackList');
+            list.innerHTML = db.feedbacks.map(f => {
+                const badge = f.status === 'Đã giải quyết' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700';
+                return `
+                    <div class="bg-white p-3 rounded-xl shadow-sm border border-gray-200 flex flex-col sm:flex-row justify-between gap-2">
+                        <div>
+                            <div class="flex items-center space-x-1.5 mb-1">
+                                <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${badge}">${f.status}</span>
+                                <h4 class="font-bold text-gray-800 text-xs">${f.title}</h4>
+                            </div>
+                            <p class="text-xs text-gray-600">${f.content}</p>
+                            <p class="text-[10px] text-gray-400 mt-1">${f.student} • ${f.date}</p>
+                            ${f.response ? `<p class="mt-1.5 text-xs bg-red-50 text-red-800 p-2 rounded border border-red-100"><b>BQL:</b> ${f.response}</p>` : ''}
+                        </div>
+                        <div class="flex items-center space-x-1 self-end sm:self-center">
+                            <button onclick="resolveFeedback('${f.id}')" class="hust-red text-white px-2.5 py-1 rounded text-xs">Phản hồi</button>
+                            <button onclick="deleteFeedback('${f.id}')" class="bg-gray-200 text-gray-700 px-2.5 py-1 rounded text-xs"><i class="fas fa-trash"></i></button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+        function resolveFeedback(id) {
+            const f = db.feedbacks.find(x => x.id === id);
+            const rep = prompt('Nhập nội dung phản hồi:', f.response);
+            if (rep !== null) { f.status = 'Đã giải quyết'; f.response = rep; saveMgrDB(); }
+        }
+        function deleteFeedback(id) { db.feedbacks = db.feedbacks.filter(f => f.id !== id); saveMgrDB(); }
+
+        function renderMgrBills() {
+            const tbody = document.getElementById('mgrBillTableBody');
+            tbody.innerHTML = db.bills.map(b => {
+                const total = b.roomFee + b.utilFee;
+                const badge = b.status === 'Đã thanh toán' ? 'bg-green-100 text-green-700' : (b.status === 'Chờ xác nhận' ? 'bg-blue-100 text-blue-700' : 'bg-red-100 text-red-700');
+                return `
+                    <tr>
+                        <td class="p-2.5 font-bold">${b.id}</td>
+                        <td class="p-2.5 font-semibold text-red-700">${b.room}</td>
+                        <td class="p-2.5">${b.month}</td>
+                        <td class="p-2.5 font-bold text-red-700">${total.toLocaleString('vi-VN')} đ</td>
+                        <td class="p-2.5"><span class="px-2 py-0.5 rounded text-[10px] font-semibold ${badge}">${b.status}</span></td>
+                        <td class="p-2.5 text-right space-x-1 whitespace-nowrap">
+                            ${b.status !== 'Đã thanh toán' ? `<button onclick="confirmBill('${b.id}')" class="bg-green-600 hover:bg-green-700 text-white px-2.5 py-1 rounded text-xs font-semibold">Duyệt</button>` : ''}
+                            <button onclick="deleteBill('${b.id}')" class="bg-red-600 hover:bg-red-700 text-white px-2 py-1 rounded text-xs"><i class="fas fa-trash"></i></button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function createBill() {
+            db.bills.unshift({
+                id: 'HD' + Math.floor(1000 + Math.random() * 9000),
+                room: document.getElementById('billRoom').value,
+                month: document.getElementById('billMonth').value,
+                roomFee: Number(document.getElementById('billRoomFee').value),
+                utilFee: Number(document.getElementById('billUtilFee').value),
+                status: 'Chưa thanh toán'
+            });
+            saveMgrDB();
+        }
+        function confirmBill(id) { db.bills.find(x => x.id === id).status = 'Đã thanh toán'; saveMgrDB(); }
+        function deleteBill(id) { db.bills = db.bills.filter(b => b.id !== id); saveMgrDB(); }
+
+        function renderMgrNotices() {
+            const list = document.getElementById('mgrNoticeList');
+            list.innerHTML = db.notices.map(n => `
+                <div class="bg-white p-3 rounded-xl shadow-sm border-l-4 border-red-700 flex justify-between items-start">
+                    <div>
+                        <div class="flex items-center space-x-1.5 mb-0.5">
+                            <h4 class="font-bold text-gray-800 text-xs">${n.title}</h4>
+                            <span class="text-[9px] bg-red-50 text-red-700 px-1.5 py-0.5 rounded font-semibold">${n.target}</span>
+                        </div>
+                        <p class="text-xs text-gray-600">${n.content}</p>
+                        <p class="text-[10px] text-gray-400 mt-1">${n.date}</p>
+                    </div>
+                    <button onclick="deleteNotice('${n.id}')" class="text-gray-400 hover:text-red-600 p-1"><i class="fas fa-trash text-xs"></i></button>
+                </div>
+            `).join('');
+        }
+
+        function postNotice() {
+            const title = document.getElementById('noticeTitle').value.trim();
+            const content = document.getElementById('noticeContent').value.trim();
+            if (!title || !content) return alert('Vui lòng nhập tiêu đề và nội dung!');
+            db.notices.unshift({
+                id: 'TB' + Date.now().toString().slice(-3),
+                title, target: document.getElementById('noticeTarget').value, content,
+                date: new Date().toLocaleDateString('vi-VN')
+            });
+            document.getElementById('noticeTitle').value = '';
+            document.getElementById('noticeContent').value = '';
+            saveMgrDB();
+        }
+        function deleteNotice(id) { db.notices = db.notices.filter(n => n.id !== id); saveMgrDB(); }
+
+        function resetDemoData() {
+            if (!confirm('Khôi phục toàn bộ dữ liệu về mặc định ban đầu?')) return;
+            db = JSON.parse(JSON.stringify(DEFAULT_DATA));
+            saveMgrDB();
+            alert('Đã khôi phục dữ liệu gốc!');
+        }
+
+        function renderMgrAll() {
+            renderDashboard();
+            renderAccounts();
+            renderRooms();
+            renderMgrRepairs();
+            renderMgrFeedbacks();
+            renderMgrBills();
+            renderMgrNotices();
+        }
+
+        // ==================== LOGIC CỔNG SINH VIÊN ====================
+        function initStudentApp() {
+            if (!currentUser || currentUser.role !== 'student') return;
+            db = loadDB();
+            updateStuHeaderUserInfo();
+            renderStuAll();
+            showStuSection('accounts');
+        }
+
+        function updateStuHeaderUserInfo() {
+            document.getElementById('stuCurrentUserName').innerText = currentUser.name;
+            document.getElementById('stuCurrentUserSub').innerText = `MSSV: ${currentUser.mssv} • P.${currentUser.room}`;
+            document.getElementById('stuMobUserName').innerText = currentUser.name;
+            document.getElementById('stuMobUserRole').innerText = `SV Phòng ${currentUser.room}`;
+            document.getElementById('stuRoleSubText').innerText = `Sinh viên nội trú phòng ${currentUser.room} – KTX B5`;
+        }
+
+        function saveStuDB() {
+            persistDB();
+            renderStuAll();
+        }
+
+        function showStuSection(sec) {
+            const sections = ['accounts', 'repairs', 'feedbacks', 'bills', 'notices'];
+            const titles = {
+                accounts: 'Hồ sơ Cá nhân & Đăng ký Trả phòng',
+                repairs: 'Báo hỏng & Sửa chữa CSVC',
+                feedbacks: 'Gửi Phản ánh / Khiếu nại',
+                bills: 'Hóa đơn & Thanh toán VietQR',
+                notices: 'Bảng tin & Thông báo KTX B5'
+            };
+
+            sections.forEach(s => {
+                document.getElementById('stu-sec-' + s)?.classList.add('hidden');
+                document.getElementById('stu-nav-' + s)?.classList.remove('tab-active');
+                document.getElementById('stu-mnav-' + s)?.classList.remove('mobile-tab-active');
+            });
+
+            document.getElementById('stu-sec-' + sec)?.classList.remove('hidden');
+            document.getElementById('stu-nav-' + sec)?.classList.add('tab-active');
+            document.getElementById('stu-mnav-' + sec)?.classList.add('mobile-tab-active');
+            document.getElementById('stuPageTitle').innerText = titles[sec] || '';
+            document.getElementById('stuMainScrollArea')?.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function renderProfile() {
+            document.getElementById('repRoom').innerHTML = `<option value="${currentUser.room}">Phòng ${currentUser.room}</option>`;
+            const me = db.students.find(s => s.username === currentUser.username);
+            if (!me) return;
+
+            document.getElementById('profUsername').value = me.username;
+            document.getElementById('profMSSV').value = me.mssv;
+            document.getElementById('profName').value = me.name;
+            document.getElementById('profEmail').value = me.email || '';
+            document.getElementById('profClass').value = me.className;
+            document.getElementById('profPhone').value = me.phone;
+            document.getElementById('profRoom').value = me.room;
+
+            const statusEl = document.getElementById('profStatus');
+            statusEl.value = me.status;
+            statusEl.className = 'w-full border bg-gray-100 rounded p-2 mt-0.5 font-semibold ' +
+                (me.status === 'Đang ở' ? 'text-green-700' : (me.status === 'Chờ duyệt trả phòng' ? 'text-amber-700' : 'text-gray-700'));
+
+            const noteBox = document.getElementById('checkoutNoteBox');
+            if (me.checkoutNote) {
+                noteBox.innerHTML = `<i class="fas fa-info-circle mr-1"></i><b>Phản hồi từ BQL:</b> ${me.checkoutNote}`;
+                noteBox.classList.remove('hidden');
+            } else {
+                noteBox.classList.add('hidden');
+            }
+
+            const btnReq = document.getElementById('btnRequestCheckout');
+            const btnCancel = document.getElementById('btnCancelCheckout');
+            if (me.status === 'Chờ duyệt trả phòng') {
+                btnReq.disabled = true;
+                btnReq.className = 'w-full sm:w-auto bg-amber-100 text-amber-800 border border-amber-300 px-4 py-2 rounded-lg text-xs font-semibold cursor-not-allowed';
+                btnReq.innerHTML = `<i class="fas fa-clock mr-1"></i> Đang chờ Cô quản lý duyệt...`;
+                btnCancel.classList.remove('hidden');
+            } else if (me.status === 'Đã trả phòng') {
+                btnReq.disabled = true;
+                btnReq.className = 'w-full sm:w-auto bg-gray-200 text-gray-600 px-4 py-2 rounded-lg text-xs font-semibold cursor-not-allowed';
+                btnReq.innerHTML = `<i class="fas fa-check-circle mr-1"></i> Đã hoàn tất trả phòng`;
+                btnCancel.classList.add('hidden');
+            } else {
+                btnReq.disabled = false;
+                btnReq.className = 'w-full sm:w-auto bg-gray-700 hover:bg-gray-800 text-white px-4 py-2 rounded-lg text-xs font-semibold';
+                btnReq.innerHTML = `<i class="fas fa-sign-out-alt mr-1"></i> Gửi đơn trả phòng`;
+                btnCancel.classList.add('hidden');
+            }
+        }
+
+        function saveMyProfile() {
+            const me = db.students.find(s => s.username === currentUser.username);
+            if (!me) return;
+            me.name = document.getElementById('profName').value.trim() || me.name;
+            me.email = document.getElementById('profEmail').value.trim() || me.email;
+            me.className = document.getElementById('profClass').value.trim();
+            me.phone = document.getElementById('profPhone').value.trim();
+
+            currentUser.name = me.name;
+            setSession(currentUser);
+            updateStuHeaderUserInfo();
+            saveStuDB();
+            alert('Đã cập nhật thông tin cá nhân!');
+        }
+
+        function requestCheckout() {
+            const me = db.students.find(s => s.username === currentUser.username);
+            if (!me) return;
+            if (me.status === 'Chờ duyệt trả phòng') return alert('Bạn đã gửi yêu cầu trả phòng rồi, vui lòng chờ Cô quản lý duyệt!');
+            if (me.status === 'Đã trả phòng') return alert('Bạn đã hoàn tất trả phòng!');
+            if (!confirm(`Xác nhận gửi đơn xin trả phòng ${me.room} tới Cô quản lý B5?`)) return;
+
+            me.status = 'Chờ duyệt trả phòng';
+            me.checkoutNote = '';
+            saveStuDB();
+            alert('Đã gửi yêu cầu trả phòng tới Cô quản lý!');
+        }
+
+        function cancelCheckoutRequest() {
+            const me = db.students.find(s => s.username === currentUser.username);
+            if (!me || me.status !== 'Chờ duyệt trả phòng') return;
+            if (!confirm('Hủy yêu cầu trả phòng và tiếp tục lưu trú?')) return;
+
+            me.status = 'Đang ở';
+            me.checkoutNote = '';
+            saveStuDB();
+            alert('Đã hủy đơn xin trả phòng!');
+        }
+
+        function previewRepairImage(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                const img = new Image();
+                img.onload = function() {
+                    const canvas = document.createElement('canvas');
+                    const maxSize = 500;
+                    let w = img.width, h = img.height;
+                    if (w > maxSize) { h = Math.round((h * maxSize) / w); w = maxSize; }
+                    canvas.width = w;
+                    canvas.height = h;
+                    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                    currentRepairImageBase64 = canvas.toDataURL('image/jpeg', 0.7);
+
+                    const preview = document.getElementById('repImgPreview');
+                    preview.src = currentRepairImageBase64;
+                    preview.classList.remove('hidden');
+                    document.getElementById('repImgLabel').innerText = 'Đã chọn';
+                };
+                img.src = evt.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function renderStuRepairs() {
+            const tbody = document.getElementById('stuRepairTableBody');
+            const list = db.repairs.filter(r => r.room === currentUser.room);
+
+            tbody.innerHTML = list.map(r => {
+                const badge = r.status === 'Đã hoàn thành' ? 'bg-green-100 text-green-700' : (r.status === 'Đang xử lý' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700');
+                const imgHtml = r.image
+                    ? `<img src="${r.image}" onclick="openImgModal('${r.image}', '${r.room} - ${r.asset}')" class="w-9 h-9 object-cover rounded border border-gray-300 mx-auto cursor-pointer" title="Xem ảnh">`
+                    : `<span class="text-[10px] text-gray-400 italic">Không</span>`;
+                return `
+                    <tr>
+                        <td class="p-2.5 font-bold">${r.id}</td>
+                        <td class="p-2.5 font-semibold text-red-700">${r.room}</td>
+                        <td class="p-2.5">${r.asset}</td>
+                        <td class="p-2.5 max-w-[180px] truncate" title="${r.desc}">${r.desc}</td>
+                        <td class="p-2.5 text-center">${imgHtml}</td>
+                        <td class="p-2.5 text-gray-500">${r.reporter}</td>
+                        <td class="p-2.5"><span class="px-2 py-0.5 rounded text-[10px] font-semibold ${badge}">${r.status}</span></td>
+                        <td class="p-2.5 text-gray-600 truncate max-w-[120px]">${r.reply}</td>
+                        <td class="p-2.5 text-right whitespace-nowrap"><span class="text-[10px] text-gray-400">Theo dõi</span></td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function submitRepair() {
+            const desc = document.getElementById('repDesc').value.trim();
+            if (!desc) return alert('Vui lòng nhập mô tả sự cố!');
+
+            db.repairs.unshift({
+                id: 'SC' + Math.floor(100 + Math.random() * 900),
+                room: currentUser.room,
+                asset: document.getElementById('repAsset').value,
+                desc,
+                image: currentRepairImageBase64 || '',
+                reporter: `${currentUser.name} (${currentUser.mssv})`,
+                date: new Date().toLocaleDateString('vi-VN'),
+                status: 'Đang chờ',
+                reply: 'Chờ tiếp nhận'
+            });
+
+            document.getElementById('repDesc').value = '';
+            document.getElementById('repImageInput').value = '';
+            currentRepairImageBase64 = '';
+            document.getElementById('repImgPreview').classList.add('hidden');
+            document.getElementById('repImgLabel').innerText = 'Chụp/Chọn ảnh';
+
+            saveStuDB();
+            alert('Đã gửi yêu cầu sửa chữa thành công!');
+        }
+
+        function renderStuFeedbacks() {
+            const list = document.getElementById('stuFeedbackList');
+            list.innerHTML = db.feedbacks.map(f => {
+                const badge = f.status === 'Đã giải quyết' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700';
+                return `
+                    <div class="bg-white p-3 rounded-xl shadow-sm border border-gray-200">
+                        <div class="flex items-center space-x-1.5 mb-1">
+                            <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${badge}">${f.status}</span>
+                            <h4 class="font-bold text-gray-800 text-xs">${f.title}</h4>
+                        </div>
+                        <p class="text-xs text-gray-600">${f.content}</p>
+                        <p class="text-[10px] text-gray-400 mt-1">${f.student} • ${f.date}</p>
+                        ${f.response ? `<p class="mt-1.5 text-xs bg-red-50 text-red-800 p-2 rounded border border-red-100"><b>BQL:</b> ${f.response}</p>` : ''}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function submitFeedback() {
+            const title = document.getElementById('fbTitle').value.trim();
+            const content = document.getElementById('fbContent').value.trim();
+            if (!title || !content) return alert('Vui lòng nhập đầy đủ tiêu đề và nội dung!');
+
+            db.feedbacks.unshift({
+                id: 'PA' + Date.now().toString().slice(-3),
+                student: `${currentUser.name} (${currentUser.mssv})`,
+                title, content,
+                date: new Date().toLocaleDateString('vi-VN'),
+                status: 'Chờ xử lý',
+                response: ''
+            });
+            document.getElementById('fbTitle').value = '';
+            document.getElementById('fbContent').value = '';
+            saveStuDB();
+        }
+
+        function renderStuBills() {
+            const tbody = document.getElementById('stuBillTableBody');
+            const list = db.bills.filter(b => b.room === currentUser.room);
+
+            tbody.innerHTML = list.map(b => {
+                const total = b.roomFee + b.utilFee;
+                const badge = b.status === 'Đã thanh toán' ? 'bg-green-100 text-green-700' : (b.status === 'Chờ xác nhận' ? 'bg-blue-100 text-blue-700' : 'bg-red-100 text-red-700');
+                return `
+                    <tr>
+                        <td class="p-2.5 font-bold">${b.id}</td>
+                        <td class="p-2.5 font-semibold text-red-700">${b.room}</td>
+                        <td class="p-2.5">${b.month}</td>
+                        <td class="p-2.5 font-bold text-red-700">${total.toLocaleString('vi-VN')} đ</td>
+                        <td class="p-2.5"><span class="px-2 py-0.5 rounded text-[10px] font-semibold ${badge}">${b.status}</span></td>
+                        <td class="p-2.5 text-right whitespace-nowrap">
+                            ${b.status !== 'Đã thanh toán' ? `
+                                <button onclick="openVietQRModal('${b.id}')" class="bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 rounded text-xs font-semibold">
+                                    <i class="fas fa-qrcode mr-1"></i>Thanh toán QR
+                                </button>
+                            ` : `<span class="text-[11px] text-green-600 font-semibold"><i class="fas fa-check-circle mr-1"></i>Hoàn tất</span>`}
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function openVietQRModal(billId) {
+            const b = db.bills.find(x => x.id === billId);
+            if (!b) return;
+            activeBillIdForQR = billId;
+
+            const totalAmount = b.roomFee + b.utilFee;
+            const transferInfo = `KTX B5 ${b.room} ${b.id} T${b.month.replace('/', '')}`;
+            const qrUrl = `https://img.vietqr.io/image/${VIETQR_CONFIG.bankId}-${VIETQR_CONFIG.accountNo}-compact2.png?amount=${totalAmount}&addInfo=${encodeURIComponent(transferInfo)}&accountName=${encodeURIComponent(VIETQR_CONFIG.accountName)}`;
+
+            document.getElementById('vietqrImg').src = qrUrl;
+            document.getElementById('qrAmountText').innerText = `${totalAmount.toLocaleString('vi-VN')} VNĐ`;
+            document.getElementById('qrContentText').innerText = transferInfo;
+
+            const btnConfirm = document.getElementById('btnConfirmPaid');
+            btnConfirm.classList.toggle('hidden', b.status !== 'Chưa thanh toán');
+
+            document.getElementById('vietqrModal').classList.remove('hidden');
+            document.getElementById('vietqrModal').classList.add('flex');
+        }
+
+        function closeVietQRModal() {
+            activeBillIdForQR = null;
+            document.getElementById('vietqrModal').classList.add('hidden');
+            document.getElementById('vietqrModal').classList.remove('flex');
+        }
+
+        function confirmStudentPaid() {
+            if (!activeBillIdForQR) return;
+            const b = db.bills.find(x => x.id === activeBillIdForQR);
+            if (b) {
+                b.status = 'Chờ xác nhận';
+                saveStuDB();
+                closeVietQRModal();
+                alert('Đã gửi xác nhận thanh toán tới Cô quản lý B5!');
+            }
+        }
+
+        function renderStuNotices() {
+            const list = document.getElementById('stuNoticeList');
+            const visibleNotices = db.notices.filter(n => n.target === 'Toàn bộ KTX B5' || n.target === `Phòng ${currentUser.room}`);
+            list.innerHTML = visibleNotices.map(n => `
+                <div class="bg-white p-3 rounded-xl shadow-sm border-l-4 border-red-700">
+                    <div class="flex items-center space-x-1.5 mb-0.5">
+                        <h4 class="font-bold text-gray-800 text-xs">${n.title}</h4>
+                        <span class="text-[9px] bg-red-50 text-red-700 px-1.5 py-0.5 rounded font-semibold">${n.target}</span>
+                    </div>
+                    <p class="text-xs text-gray-600">${n.content}</p>
+                    <p class="text-[10px] text-gray-400 mt-1">${n.date}</p>
+                </div>
+            `).join('');
+        }
+
+        function renderStuAll() {
+            renderProfile();
+            renderStuRepairs();
+            renderStuFeedbacks();
+            renderStuBills();
+            renderStuNotices();
+        }
+
+        // ==================== KHỞI TẠO KHI MỞ TRANG ====================
+        (function bootstrap() {
+            const savedSession = getSession();
+            if (savedSession && (savedSession.role === 'manager' || savedSession.role === 'student')) {
+                currentUser = savedSession;
+                switchToView(savedSession.role);
+            } else {
+                switchToView('login');
+            }
+        })();
+    </script>
+</body>
+</html>
